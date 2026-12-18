@@ -331,14 +331,13 @@ class _ConductorHomePageState extends State<ConductorHomePage>
   }
 
   @override
-  void didChangeAppLifecycleState(AppLifecycleState state) {
-    _appState = state;
-    if (state != AppLifecycleState.resumed) {
-      _stopGps();
-    } else if (mounted) {
-      setState(() {});
+    void didChangeAppLifecycleState(AppLifecycleState state) {
+      _appState = state;
+
+      if (mounted && state == AppLifecycleState.resumed) {
+        setState(() {});
+      }
     }
-  }
 
   @override
   void dispose() {
@@ -388,17 +387,23 @@ class _ConductorHomePageState extends State<ConductorHomePage>
       return;
     }
     _startingGps = false;
-    if (!mounted ||
-        _trackingTripId != tripId ||
-        _appState != AppLifecycleState.resumed) {
-      return;
-    }
+      if (!mounted || _trackingTripId != tripId) {
+        return;
+      }
     setState(() => _gpsStatus = 'Listening for GPS updates...');
     _gpsSubscription =
         Geolocator.getPositionStream(
-          locationSettings: const LocationSettings(
+          locationSettings: AndroidSettings(
             accuracy: LocationAccuracy.high,
             distanceFilter: 15,
+            intervalDuration: const Duration(seconds: 10),
+            foregroundNotificationConfig: const ForegroundNotificationConfig(
+              notificationTitle: 'Bus Eka - Live GPS Tracking',
+              notificationText:
+                  'Your bus location is being shared while your trip is active.',
+              enableWakeLock: true,
+              setOngoing: true,
+            ),
           ),
         ).listen(
           (position) => _uploadLocation(tripId, position),
@@ -410,12 +415,9 @@ class _ConductorHomePageState extends State<ConductorHomePage>
   }
 
   Future<void> _uploadLocation(String tripId, Position position) async {
-    if (!mounted ||
-        _trackingTripId != tripId ||
-        _uploading ||
-        _appState != AppLifecycleState.resumed) {
-      return;
-    }
+    if (!mounted || _trackingTripId != tripId || _uploading) {
+        return;
+      }
     final now = DateTime.now();
     if (_lastUploadAttempt != null &&
         now.difference(_lastUploadAttempt!) < const Duration(seconds: 10)) {
@@ -443,24 +445,34 @@ class _ConductorHomePageState extends State<ConductorHomePage>
     }
   }
 
-  void _syncTracking(String? tripId) {
-    if (!mounted) return;
-    if (tripId == null || _appState != AppLifecycleState.resumed) {
-      if (tripId == null) _permissionRejectedTrip = null;
-      if (_trackingTripId != null) {
-        _stopGps();
-        _gpsStatus = 'GPS sharing is off.';
-      }
-    } else if (_trackingTripId != tripId) {
-      // Avoid starting a permission prompt during the widget build.
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted && _appState == AppLifecycleState.resumed) {
-          _startGps(tripId);
-        }
-      });
+void _syncTracking(String? tripId) {
+  if (!mounted) return;
+
+  // Stop GPS when there is no active trip.
+  if (tripId == null) {
+    _permissionRejectedTrip = null;
+
+    if (_trackingTripId != null) {
+      _stopGps();
+      _gpsStatus = 'GPS sharing is off.';
     }
+    return;
   }
 
+  // Keep the existing GPS stream running when the app is minimized.
+  if (_trackingTripId == tripId) {
+    return;
+  }
+
+  // Start a new GPS stream only while the app is visible.
+  if (_appState == AppLifecycleState.resumed) {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && _appState == AppLifecycleState.resumed) {
+        _startGps(tripId);
+      }
+    });
+  }
+}
   Future<void> getCurrentLocation() async {
     if (isGettingLocation) return;
     setState(() => isGettingLocation = true);
