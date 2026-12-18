@@ -1,0 +1,614 @@
+import 'package:flutter/material.dart';
+import 'package:firebase_core/firebase_core.dart';
+import 'package:firebase_auth/firebase_auth.dart';
+import 'package:cloud_firestore/cloud_firestore.dart';
+
+import 'firebase_options.dart';
+import 'conductor_login_page.dart';
+
+// ==========================================
+// MAIN - FIREBASE INITIALIZATION
+// ==========================================
+
+Future<void> main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+
+  await Firebase.initializeApp(options: DefaultFirebaseOptions.currentPlatform);
+
+  runApp(const BusEkaApp());
+}
+
+// ==========================================
+// BUS EKA APPLICATION
+// ==========================================
+
+class BusEkaApp extends StatelessWidget {
+  const BusEkaApp({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    return MaterialApp(
+      title: 'Bus Eka',
+      debugShowCheckedModeBanner: false,
+      theme: ThemeData(
+        colorScheme: ColorScheme.fromSeed(seedColor: Colors.green),
+        useMaterial3: true,
+      ),
+      home: const RoleSelectionPage(),
+    );
+  }
+}
+
+// ==========================================
+// ROLE SELECTION SCREEN
+// ==========================================
+
+class RoleSelectionPage extends StatelessWidget {
+  const RoleSelectionPage({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(
+        title: const Text('Bus Eka'),
+        backgroundColor: Colors.green,
+        foregroundColor: Colors.white,
+      ),
+      body: Center(
+        child: Padding(
+          padding: const EdgeInsets.all(24),
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              const Icon(Icons.directions_bus, size: 90, color: Colors.green),
+
+              const SizedBox(height: 20),
+
+              const Text(
+                'Welcome to Bus Eka',
+                style: TextStyle(fontSize: 26, fontWeight: FontWeight.bold),
+              ),
+
+              const SizedBox(height: 40),
+
+              // PASSENGER BUTTON
+              SizedBox(
+                width: double.infinity,
+                height: 55,
+                child: ElevatedButton.icon(
+                  icon: const Icon(Icons.person),
+                  label: const Text('Passenger'),
+                  onPressed: () {
+                    Navigator.push(
+                      context,
+                      MaterialPageRoute(
+                        builder: (_) => const PassengerHomePage(),
+                      ),
+                    );
+                  },
+                ),
+              ),
+
+              const SizedBox(height: 20),
+
+              // CONDUCTOR BUTTON
+              SizedBox(
+                width: double.infinity,
+                height: 55,
+                child: ElevatedButton.icon(
+                  icon: const Icon(Icons.directions_bus),
+                  label: const Text('Conductor'),
+                  onPressed: () {
+                    Navigator.push(
+                      context,
+                      MaterialPageRoute(
+                        builder: (_) => const ConductorLoginPage(),
+                      ),
+                    );
+                  },
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+// ==========================================
+// PASSENGER HOME SCREEN
+// ==========================================
+
+class PassengerHomePage extends StatefulWidget {
+  const PassengerHomePage({super.key});
+
+  @override
+  State<PassengerHomePage> createState() => _PassengerHomePageState();
+}
+
+class _PassengerHomePageState extends State<PassengerHomePage> {
+  bool isWaiting = false;
+
+  void toggleWaiting() {
+    setState(() {
+      isWaiting = !isWaiting;
+    });
+
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(isWaiting ? 'Waiting confirmed!' : 'Waiting cancelled.'),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(
+        title: const Text('Passenger'),
+        backgroundColor: Colors.green,
+        foregroundColor: Colors.white,
+      ),
+      body: ListView(
+        padding: const EdgeInsets.all(20),
+        children: [
+          const Text(
+            'Where are you going?',
+            style: TextStyle(fontSize: 23, fontWeight: FontWeight.bold),
+          ),
+
+          const SizedBox(height: 20),
+
+          const TextField(
+            decoration: InputDecoration(
+              labelText: 'Enter your destination',
+              prefixIcon: Icon(Icons.location_on),
+              border: OutlineInputBorder(),
+            ),
+          ),
+
+          const SizedBox(height: 30),
+
+          const Text(
+            'Nearby Buses',
+            style: TextStyle(fontSize: 21, fontWeight: FontWeight.bold),
+          ),
+
+          const SizedBox(height: 15),
+
+          const Card(
+            child: ListTile(
+              leading: Icon(
+                Icons.directions_bus,
+                color: Colors.green,
+                size: 40,
+              ),
+              title: Text('Badulla - Bandarawela'),
+              subtitle: Text('Demo arrival estimate: 8 minutes'),
+            ),
+          ),
+
+          const SizedBox(height: 25),
+
+          SizedBox(
+            height: 55,
+            child: ElevatedButton.icon(
+              onPressed: toggleWaiting,
+              icon: Icon(isWaiting ? Icons.check_circle : Icons.pan_tool_alt),
+              label: Text(isWaiting ? 'Waiting Confirmed' : "I'm Waiting"),
+              style: ElevatedButton.styleFrom(
+                backgroundColor: isWaiting ? Colors.orange : Colors.green,
+                foregroundColor: Colors.white,
+              ),
+            ),
+          ),
+
+          if (isWaiting)
+            const Padding(
+              padding: EdgeInsets.only(top: 15),
+              child: Text(
+                'Your waiting status is active.',
+                style: TextStyle(color: Colors.green),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+// ==========================================
+// CONDUCTOR DASHBOARD - FIRESTORE TRIPS
+// ==========================================
+
+class ConductorHomePage extends StatefulWidget {
+  const ConductorHomePage({super.key});
+
+  @override
+  State<ConductorHomePage> createState() => _ConductorHomePageState();
+}
+
+class _ConductorHomePageState extends State<ConductorHomePage> {
+  bool isSaving = false;
+
+  void showMessage(String message, {bool error = false}) {
+    if (!mounted) return;
+
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(message),
+        backgroundColor: error ? Colors.red : Colors.green,
+      ),
+    );
+  }
+
+  Future<void> startTrip(String busNumber, String routeId) async {
+    if (isSaving) return;
+
+    final user = FirebaseAuth.instance.currentUser;
+    if (user == null) return;
+
+    setState(() => isSaving = true);
+
+    try {
+      await FirebaseFirestore.instance.collection('trips').add({
+        'conductorId': user.uid,
+        'busNumber': busNumber,
+        'routeId': routeId,
+        'status': 'active',
+        'startedAt': FieldValue.serverTimestamp(),
+        'endedAt': null,
+      });
+
+      showMessage('Trip started successfully!');
+    } on FirebaseException catch (e) {
+      showMessage('Unable to start trip: ${e.message ?? e.code}', error: true);
+    } finally {
+      if (mounted) {
+        setState(() => isSaving = false);
+      }
+    }
+  }
+
+  Future<void> endTrip(String tripId) async {
+    if (isSaving) return;
+
+    setState(() => isSaving = true);
+
+    try {
+      await FirebaseFirestore.instance.collection('trips').doc(tripId).update({
+        'status': 'ended',
+        'endedAt': FieldValue.serverTimestamp(),
+      });
+
+      showMessage('Trip ended successfully!');
+    } on FirebaseException catch (e) {
+      showMessage('Unable to end trip: ${e.message ?? e.code}', error: true);
+    } finally {
+      if (mounted) {
+        setState(() => isSaving = false);
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final user = FirebaseAuth.instance.currentUser;
+
+    if (user == null) {
+      return const Scaffold(
+        body: Center(child: Text('Please sign in as a conductor.')),
+      );
+    }
+
+    return Scaffold(
+      appBar: AppBar(
+        title: const Text('Conductor Dashboard'),
+        backgroundColor: Colors.green,
+        foregroundColor: Colors.white,
+      ),
+      body: StreamBuilder<DocumentSnapshot<Map<String, dynamic>>>(
+        stream: FirebaseFirestore.instance
+            .collection('conductors')
+            .doc(user.uid)
+            .snapshots(),
+        builder: (context, conductorSnapshot) {
+          if (conductorSnapshot.hasError) {
+            return const Center(child: Text('Unable to load conductor data.'));
+          }
+
+          if (!conductorSnapshot.hasData) {
+            return const Center(child: CircularProgressIndicator());
+          }
+
+          final conductorData = conductorSnapshot.data!.data();
+
+          if (conductorData == null || conductorData['approved'] != true) {
+            return const Center(child: Text('Conductor is not approved.'));
+          }
+
+          final name = conductorData['name'] as String? ?? 'Conductor';
+          final busNumber = conductorData['busNumber'] as String? ?? '';
+          final routeId = conductorData['routeId'] as String? ?? '';
+
+          // Listen to this conductor's active trips.
+          return StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
+            stream: FirebaseFirestore.instance
+                .collection('trips')
+                .where('conductorId', isEqualTo: user.uid)
+                .where('status', isEqualTo: 'active')
+                .snapshots(),
+            builder: (context, tripSnapshot) {
+              if (tripSnapshot.hasError) {
+                return Center(
+                  child: Text('Unable to load trips: ${tripSnapshot.error}'),
+                );
+              }
+
+              if (!tripSnapshot.hasData) {
+                return const Center(child: CircularProgressIndicator());
+              }
+
+              final activeTrips = tripSnapshot.data!.docs;
+              final hasActiveTrip = activeTrips.isNotEmpty;
+              final activeTripId = hasActiveTrip ? activeTrips.first.id : null;
+
+              return ListView(
+                padding: const EdgeInsets.all(20),
+                children: [
+                  Text(
+                    'Welcome, $name!',
+                    style: const TextStyle(
+                      fontSize: 24,
+                      fontWeight: FontWeight.bold,
+                    ),
+                  ),
+
+                  const SizedBox(height: 25),
+
+                  Card(
+                    child: ListTile(
+                      leading: const Icon(Icons.route, color: Colors.green),
+                      title: const Text('Assigned Route'),
+                      subtitle: Text(routeId),
+                    ),
+                  ),
+
+                  Card(
+                    child: ListTile(
+                      leading: const Icon(
+                        Icons.directions_bus,
+                        color: Colors.green,
+                      ),
+                      title: const Text('Bus'),
+                      subtitle: Text(busNumber),
+                    ),
+                  ),
+
+                  const SizedBox(height: 25),
+
+                  Card(
+                    child: ListTile(
+                      leading: Icon(
+                        hasActiveTrip ? Icons.check_circle : Icons.pause_circle,
+                        color: hasActiveTrip ? Colors.green : Colors.orange,
+                      ),
+                      title: const Text('Trip Status'),
+                      subtitle: Text(
+                        hasActiveTrip ? 'Trip Active' : 'Trip Not Started',
+                      ),
+                    ),
+                  ),
+
+                  const SizedBox(height: 25),
+
+                  SizedBox(
+                    height: 55,
+                    child: ElevatedButton.icon(
+                      onPressed: isSaving
+                          ? null
+                          : hasActiveTrip
+                          ? () => endTrip(activeTripId!)
+                          : () => startTrip(busNumber, routeId),
+                      icon: Icon(hasActiveTrip ? Icons.stop : Icons.play_arrow),
+                      label: Text(
+                        isSaving
+                            ? 'Saving...'
+                            : hasActiveTrip
+                            ? 'End Trip'
+                            : 'Start Trip',
+                      ),
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: hasActiveTrip
+                            ? Colors.red
+                            : Colors.green,
+                        foregroundColor: Colors.white,
+                      ),
+                    ),
+                  ),
+
+                  const SizedBox(height: 20),
+
+                  const Text(
+                    'GPS sharing is not enabled yet.',
+                    style: TextStyle(color: Colors.grey),
+                  ),
+                ],
+              );
+            },
+          );
+        },
+      ),
+    );
+  }
+}
+
+class ConductorHomePage extends StatefulWidget {
+  const ConductorHomePage({super.key});
+
+  @override
+  State<ConductorHomePage> createState() => _ConductorHomePageState();
+}
+
+class _ConductorHomePageState extends State<ConductorHomePage> {
+  bool tripActive = false;
+
+  // Demo trip controls.
+  // Firestore trip updates will be added later.
+  void toggleTrip() {
+    setState(() {
+      tripActive = !tripActive;
+    });
+
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          tripActive ? 'Trip started (demo mode)' : 'Trip ended (demo mode)',
+        ),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final user = FirebaseAuth.instance.currentUser;
+
+    if (user == null) {
+      return const Scaffold(
+        body: Center(child: Text('Please sign in as a conductor.')),
+      );
+    }
+
+    return Scaffold(
+      appBar: AppBar(
+        title: const Text('Conductor Dashboard'),
+        backgroundColor: Colors.green,
+        foregroundColor: Colors.white,
+      ),
+
+      // Read the conductor's Firestore document.
+      body: StreamBuilder<DocumentSnapshot<Map<String, dynamic>>>(
+        stream: FirebaseFirestore.instance
+            .collection('conductors')
+            .doc(user.uid)
+            .snapshots(),
+        builder: (context, snapshot) {
+          // Firestore error
+          if (snapshot.hasError) {
+            return const Center(
+              child: Text('Unable to load conductor information.'),
+            );
+          }
+
+          // Loading
+          if (!snapshot.hasData) {
+            return const Center(child: CircularProgressIndicator());
+          }
+
+          final document = snapshot.data!;
+
+          // Missing conductor record
+          if (!document.exists) {
+            return const Center(child: Text('Conductor record not found.'));
+          }
+
+          final data = document.data();
+
+          // Approval verification
+          if (data == null || data['approved'] != true) {
+            return const Center(child: Text('Conductor account not approved.'));
+          }
+
+          // Retrieve actual Firestore values
+          final conductorName = data['name'] as String? ?? 'Conductor';
+
+          final busNumber = data['busNumber'] as String? ?? 'Not assigned';
+
+          final routeId = data['routeId'] as String? ?? 'Not assigned';
+
+          return ListView(
+            padding: const EdgeInsets.all(20),
+            children: [
+              // Conductor name
+              Text(
+                'Welcome, $conductorName!',
+                style: const TextStyle(
+                  fontSize: 24,
+                  fontWeight: FontWeight.bold,
+                ),
+              ),
+
+              const SizedBox(height: 25),
+
+              // Assigned route
+              Card(
+                child: ListTile(
+                  leading: const Icon(
+                    Icons.route,
+                    color: Colors.green,
+                    size: 35,
+                  ),
+                  title: const Text('Assigned Route'),
+                  subtitle: Text(routeId),
+                ),
+              ),
+
+              // Assigned bus
+              Card(
+                child: ListTile(
+                  leading: const Icon(
+                    Icons.directions_bus,
+                    color: Colors.green,
+                    size: 35,
+                  ),
+                  title: const Text('Bus'),
+                  subtitle: Text(busNumber),
+                ),
+              ),
+
+              const SizedBox(height: 25),
+
+              // Trip status
+              Card(
+                child: ListTile(
+                  leading: Icon(
+                    tripActive ? Icons.check_circle : Icons.pause_circle,
+                    color: tripActive ? Colors.green : Colors.orange,
+                  ),
+                  title: const Text('Trip Status'),
+                  subtitle: Text(
+                    tripActive ? 'Trip Active' : 'Trip Not Started',
+                  ),
+                ),
+              ),
+
+              const SizedBox(height: 25),
+
+              // Start / End trip
+              SizedBox(
+                height: 55,
+                child: ElevatedButton.icon(
+                  onPressed: toggleTrip,
+                  icon: Icon(tripActive ? Icons.stop : Icons.play_arrow),
+                  label: Text(tripActive ? 'End Trip' : 'Start Trip'),
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: tripActive ? Colors.red : Colors.green,
+                    foregroundColor: Colors.white,
+                  ),
+                ),
+              ),
+
+              const SizedBox(height: 20),
+
+              const Text(
+                'GPS sharing is not enabled yet.',
+                style: TextStyle(color: Colors.grey),
+              ),
+            ],
+          );
+        },
+      ),
+    );
+  }
+}
