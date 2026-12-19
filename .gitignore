@@ -56,3 +56,5 @@ service-account.json
 *.jks
 .env
 .env.*
+
+firestore_tests/node_modules/

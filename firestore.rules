@@ -1,0 +1,228 @@
+
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ------------------------------------------
+    // HELPER FUNCTIONS
+    // ------------------------------------------
+
+    function signedIn() {
+      return request.auth != null;
+    }
+
+    function conductorPath(uid) {
+      return /databases/$(database)/documents/conductors/$(uid);
+    }
+
+    function tripPath(id) {
+      return /databases/$(database)/documents/trips/$(id);
+    }
+
+    function approved(uid) {
+      return signedIn()
+        && request.auth.uid == uid
+        && exists(conductorPath(uid))
+        && get(conductorPath(uid)).data.approved == true;
+    }
+
+    function validGps(d) {
+      return d.latitude is number
+        && d.longitude is number
+        && d.accuracy is number
+        && d.latitude >= -90
+        && d.latitude <= 90
+        && d.longitude >= -180
+        && d.longitude <= 180
+        && d.accuracy >= 0
+        && d.locationUpdatedAt == request.time;
+    }
+
+    // ------------------------------------------
+    // CONDUCTORS
+    // ------------------------------------------
+
+    match /conductors/{conductorId} {
+
+      allow get: if signedIn()
+        && request.auth.uid == conductorId;
+
+      allow list, create, update, delete: if false;
+    }
+
+    // ------------------------------------------
+    // PRIVATE TRIPS
+    // ------------------------------------------
+
+    match /trips/{tripId} {
+
+      allow get, list: if signedIn()
+        && resource.data.conductorId == request.auth.uid;
+
+      allow create: if signedIn()
+        && approved(request.auth.uid)
+        && request.resource.data.keys().hasOnly([
+          'conductorId',
+          'busNumber',
+          'routeId',
+          'status',
+          'startedAt',
+          'endedAt'
+        ])
+        && request.resource.data.keys().hasAll([
+          'conductorId',
+          'busNumber',
+          'routeId',
+          'status',
+          'startedAt',
+          'endedAt'
+        ])
+        && request.resource.data.conductorId == request.auth.uid
+        && request.resource.data.busNumber ==
+          get(conductorPath(request.auth.uid)).data.busNumber
+        && request.resource.data.routeId ==
+          get(conductorPath(request.auth.uid)).data.routeId
+        && request.resource.data.status == 'active'
+        && request.resource.data.startedAt == request.time
+        && request.resource.data.endedAt == null;
+
+      allow update: if signedIn()
+        && approved(request.auth.uid)
+        && resource.data.conductorId == request.auth.uid
+        && request.resource.data.conductorId ==
+          resource.data.conductorId
+        && resource.data.status == 'active'
+        && (
+          // END TRIP
+          (
+            request.resource.data.diff(resource.data)
+              .affectedKeys().hasOnly([
+                'status',
+                'endedAt'
+              ])
+            && request.resource.data.status == 'ended'
+            && request.resource.data.endedAt == request.time
+          )
+
+          ||
+
+          // UPDATE GPS
+          (
+            request.resource.data.diff(resource.data)
+              .affectedKeys().hasOnly([
+                'latitude',
+                'longitude',
+                'accuracy',
+                'locationUpdatedAt'
+              ])
+            && request.resource.data.status == 'active'
+            && validGps(request.resource.data)
+          )
+        );
+
+      allow delete: if false;
+    }
+
+    // ------------------------------------------
+    // PUBLIC BUSES
+    // ------------------------------------------
+
+    match /public_buses/{tripId} {
+
+      // Passengers can read without signing in.
+      allow get, list: if true;
+
+      // Validate publication against the private
+      // trip state after the atomic batch.
+      function validPublication() {
+        let trip = getAfter(tripPath(tripId)).data;
+
+        return signedIn()
+          && approved(request.auth.uid)
+          && exists(tripPath(tripId))
+          && trip.conductorId == request.auth.uid
+          && trip.status == 'active'
+
+          && request.resource.data.keys().hasOnly([
+            'conductorId',
+            'busNumber',
+            'routeId',
+            'status',
+            'latitude',
+            'longitude',
+            'locationUpdatedAt'
+          ])
+
+          && request.resource.data.keys().hasAll([
+            'conductorId',
+            'busNumber',
+            'routeId',
+            'status',
+            'latitude',
+            'longitude',
+            'locationUpdatedAt'
+          ])
+
+          && request.resource.data.conductorId ==
+            request.auth.uid
+
+          && request.resource.data.busNumber ==
+            trip.busNumber
+
+          && request.resource.data.routeId ==
+            trip.routeId
+
+          && request.resource.data.status == 'active'
+
+          && request.resource.data.latitude is number
+          && request.resource.data.longitude is number
+
+          && request.resource.data.latitude >= -90
+          && request.resource.data.latitude <= 90
+
+          && request.resource.data.longitude >= -180
+          && request.resource.data.longitude <= 180
+
+          && request.resource.data.latitude ==
+            trip.latitude
+
+          && request.resource.data.longitude ==
+            trip.longitude
+
+          && request.resource.data.locationUpdatedAt ==
+            request.time
+
+          && request.resource.data.locationUpdatedAt ==
+            trip.locationUpdatedAt;
+      }
+
+      // Create a new public bus entry.
+      allow create: if validPublication();
+
+      // Update only the conductor's own public entry.
+      allow update: if validPublication()
+        && resource.data.conductorId ==
+          request.auth.uid;
+
+      // Remove public entry when its trip ends.
+      allow delete: if signedIn()
+        && approved(request.auth.uid)
+        && resource.data.conductorId ==
+          request.auth.uid
+        && exists(tripPath(tripId))
+        && get(tripPath(tripId)).data.conductorId ==
+          request.auth.uid
+        && get(tripPath(tripId)).data.status == 'active'
+        && getAfter(tripPath(tripId)).data.status == 'ended';
+    }
+
+    // ------------------------------------------
+    // DENY ALL OTHER ACCESS
+    // ------------------------------------------
+
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

@@ -192,7 +192,7 @@ class _PassengerHomePageState extends State<PassengerHomePage> {
           ),
           const SizedBox(height: 24),
           const Text(
-            'Live Buses · Kandy–Digana Pilot',
+            'Live Buses Â· Kandyâ€“Digana Pilot',
             style: TextStyle(fontSize: 21, fontWeight: FontWeight.bold),
           ),
           const SizedBox(height: 12),
@@ -224,8 +224,8 @@ class _PassengerHomePageState extends State<PassengerHomePage> {
                     updated is! Timestamp) {
                   return false;
                 }
-                final age = _now.difference(updated.toDate());
-                return !age.isNegative && age <= const Duration(seconds: 60);
+                final age = DateTime.now().difference(updated.toDate());
+                return age <= const Duration(seconds: 60);
               }).toList();
 
               if (freshBuses.isEmpty) {
@@ -258,7 +258,7 @@ class _PassengerHomePageState extends State<PassengerHomePage> {
                         size: 36,
                       ),
                       title: Text(bus['busNumber'] as String),
-                      subtitle: const Text('Live GPS · Kandy–Digana'),
+                      subtitle: const Text('Live GPS Â· Kandyâ€“Digana'),
                     ),
                   ),
                   if (freshBuses.length > 1)
@@ -271,7 +271,7 @@ class _PassengerHomePageState extends State<PassengerHomePage> {
             },
           ),
           const SizedBox(height: 8),
-          const Text('© OpenStreetMap contributors'),
+          const Text('Â© OpenStreetMap contributors'),
           const SizedBox(height: 24),
           SizedBox(
             height: 55,
@@ -316,6 +316,8 @@ class _ConductorHomePageState extends State<ConductorHomePage>
   bool isGettingLocation = false;
   Position? currentPosition;
   StreamSubscription<Position>? _gpsSubscription;
+  Timer? _gpsPollTimer;
+  bool _gpsPollInProgress = false;
   String? _trackingTripId;
   bool _uploading = false;
   bool _startingGps = false;
@@ -331,13 +333,13 @@ class _ConductorHomePageState extends State<ConductorHomePage>
   }
 
   @override
-    void didChangeAppLifecycleState(AppLifecycleState state) {
-      _appState = state;
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    _appState = state;
 
-      if (mounted && state == AppLifecycleState.resumed) {
-        setState(() {});
-      }
+    if (mounted && state == AppLifecycleState.resumed) {
+      setState(() {});
     }
+  }
 
   @override
   void dispose() {
@@ -347,6 +349,8 @@ class _ConductorHomePageState extends State<ConductorHomePage>
   }
 
   void _stopGps() {
+    _gpsPollTimer?.cancel();
+    _gpsPollTimer = null;
     _gpsSubscription?.cancel();
     _gpsSubscription = null;
     _trackingTripId = null;
@@ -387,20 +391,37 @@ class _ConductorHomePageState extends State<ConductorHomePage>
       return;
     }
     _startingGps = false;
-      if (!mounted || _trackingTripId != tripId) {
-        return;
-      }
+    if (!mounted || _trackingTripId != tripId) {
+      return;
+    }
     setState(() => _gpsStatus = 'Listening for GPS updates...');
+
+    // Get the first GPS position immediately.
+    // The existing GPS stream continues afterward.
+    try {
+      final firstPosition = await Geolocator.getCurrentPosition(
+        locationSettings: const LocationSettings(
+          accuracy: LocationAccuracy.high,
+          timeLimit: Duration(seconds: 20),
+        ),
+      );
+      if (mounted && _trackingTripId == tripId) {
+        await _uploadLocation(tripId, firstPosition);
+      }
+    } catch (error) {
+      if (mounted && _trackingTripId == tripId) {
+        setState(() => _gpsStatus = 'Initial GPS error: $error');
+      }
+    }
     _gpsSubscription =
         Geolocator.getPositionStream(
           locationSettings: AndroidSettings(
             accuracy: LocationAccuracy.high,
-            distanceFilter: 15,
+            distanceFilter: 0,
             intervalDuration: const Duration(seconds: 10),
             foregroundNotificationConfig: const ForegroundNotificationConfig(
               notificationTitle: 'Bus Eka - Live GPS Tracking',
-              notificationText:
-                  'Your bus location is being shared while your trip is active.',
+              notificationText: 'Your bus location is being shared while your trip is active.',
               enableWakeLock: true,
               setOngoing: true,
             ),
@@ -408,16 +429,62 @@ class _ConductorHomePageState extends State<ConductorHomePage>
         ).listen(
           (position) => _uploadLocation(tripId, position),
           onError: (Object error) {
-            if (mounted) setState(() => _gpsStatus = 'GPS error: $error');
-            _stopGps();
+            if (mounted) {
+              setState(() => _gpsStatus = 'GPS stream error: $error');
+            }
+            // Keep the fallback GPS polling timer running.
           },
         );
+    _startGpsPolling(tripId);
+  }
+
+  void _startGpsPolling(String tripId) {
+    _gpsPollTimer?.cancel();
+
+    _gpsPollTimer = Timer.periodic(const Duration(seconds: 20), (_) async {
+      if (!mounted ||
+          _trackingTripId != tripId ||
+          _gpsPollInProgress ||
+          _uploading) {
+        return;
+      }
+
+      _gpsPollInProgress = true;
+
+      try {
+        final position = await Geolocator.getCurrentPosition(
+          locationSettings: const LocationSettings(
+            accuracy: LocationAccuracy.high,
+            timeLimit: Duration(seconds: 15),
+          ),
+        );
+
+        if (mounted && _trackingTripId == tripId) {
+          await _uploadLocation(tripId, position);
+        }
+      } catch (error) {
+        if (mounted && _trackingTripId == tripId) {
+          setState(() => _gpsStatus = 'GPS polling error: $error');
+        }
+      } finally {
+        _gpsPollInProgress = false;
+      }
+    });
   }
 
   Future<void> _uploadLocation(String tripId, Position position) async {
-    if (!mounted || _trackingTripId != tripId || _uploading) {
-        return;
-      }
+    if (!mounted || _trackingTripId != tripId || _uploading) return;
+    if (!position.latitude.isFinite ||
+        !position.longitude.isFinite ||
+        !position.accuracy.isFinite ||
+        position.accuracy < 0 ||
+        position.latitude < -90 ||
+        position.latitude > 90 ||
+        position.longitude < -180 ||
+        position.longitude > 180) {
+      return;
+    }
+
     final now = DateTime.now();
     if (_lastUploadAttempt != null &&
         now.difference(_lastUploadAttempt!) < const Duration(seconds: 10)) {
@@ -426,53 +493,85 @@ class _ConductorHomePageState extends State<ConductorHomePage>
     _lastUploadAttempt = now;
     _uploading = true;
     setState(() => currentPosition = position);
+
     try {
-      await FirebaseFirestore.instance.collection('trips').doc(tripId).update({
+      final user = FirebaseAuth.instance.currentUser;
+      if (user == null) throw StateError('Conductor is not signed in.');
+      final db = FirebaseFirestore.instance;
+      final tripRef = db.collection('trips').doc(tripId);
+      final publicRef = db.collection('public_buses').doc(tripId);
+      debugPrint('BUS EKA GPS: Starting Firestore trip read');
+      final tripSnapshot = await tripRef.get();
+      debugPrint('BUS EKA GPS: Firestore trip read completed');
+      final trip = tripSnapshot.data();
+      if (trip == null ||
+          trip['status'] != 'active' ||
+          trip['conductorId'] != user.uid) {
+        _stopGps();
+        if (mounted) setState(() => _gpsStatus = 'No active trip to publish.');
+        return;
+      }
+      if (!mounted || _trackingTripId != tripId) return;
+
+      final gpsData = <String, dynamic>{
         'latitude': position.latitude,
         'longitude': position.longitude,
         'accuracy': position.accuracy,
         'locationUpdatedAt': FieldValue.serverTimestamp(),
+      };
+      final batch = db.batch();
+      batch.update(tripRef, gpsData);
+      batch.set(publicRef, <String, dynamic>{
+        'conductorId': user.uid,
+        'busNumber': trip['busNumber'],
+        'routeId': trip['routeId'],
+        'status': 'active',
+        'latitude': position.latitude,
+        'longitude': position.longitude,
+        'locationUpdatedAt': FieldValue.serverTimestamp(),
       });
+      await batch.commit();
       if (mounted && _trackingTripId == tripId) {
-        setState(() => _gpsStatus = 'GPS uploaded to Firestore.');
+        setState(() => _gpsStatus = 'GPS published to Firestore.');
       }
     } catch (error) {
       if (mounted && _trackingTripId == tripId) {
-        setState(() => _gpsStatus = 'GPS upload failed: $error');
+        setState(() => _gpsStatus = 'GPS publish failed: $error');
       }
     } finally {
       _uploading = false;
     }
   }
 
-void _syncTracking(String? tripId) {
-  if (!mounted) return;
+  void _syncTracking(String? tripId) {
+    if (!mounted) return;
 
-  // Stop GPS when there is no active trip.
-  if (tripId == null) {
-    _permissionRejectedTrip = null;
+    // Stop GPS when there is no active trip.
+    if (tripId == null) {
+      _permissionRejectedTrip = null;
 
-    if (_trackingTripId != null) {
-      _stopGps();
-      _gpsStatus = 'GPS sharing is off.';
-    }
-    return;
-  }
-
-  // Keep the existing GPS stream running when the app is minimized.
-  if (_trackingTripId == tripId) {
-    return;
-  }
-
-  // Start a new GPS stream only while the app is visible.
-  if (_appState == AppLifecycleState.resumed) {
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted && _appState == AppLifecycleState.resumed) {
-        _startGps(tripId);
+      if (_trackingTripId != null) {
+        _stopGps();
+        _gpsStatus = 'GPS sharing is off.';
       }
-    });
+      return;
+    }
+
+    // Keep the existing GPS stream running when the app is minimized.
+    if (_trackingTripId == tripId) {
+      return;
+    }
+
+    // Start a new GPS stream only while the app is visible.
+    if (_appState == AppLifecycleState.resumed) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && _appState == AppLifecycleState.resumed) {
+          _startGps(tripId);
+        }
+      });
+    }
   }
-}
+
   Future<void> getCurrentLocation() async {
     if (isGettingLocation) return;
     setState(() => isGettingLocation = true);
@@ -557,23 +656,28 @@ void _syncTracking(String? tripId) {
 
   Future<void> endTrip(String tripId) async {
     if (isSaving) return;
-
     setState(() => isSaving = true);
     _stopGps();
 
     try {
-      await FirebaseFirestore.instance.collection('trips').doc(tripId).update({
+      final db = FirebaseFirestore.instance;
+      final tripRef = db.collection('trips').doc(tripId);
+      final publicRef = db.collection('public_buses').doc(tripId);
+      final publicSnapshot = await publicRef.get();
+      final batch = db.batch();
+      batch.update(tripRef, {
         'status': 'ended',
         'endedAt': FieldValue.serverTimestamp(),
       });
-
+      if (publicSnapshot.exists) batch.delete(publicRef);
+      await batch.commit();
       showMessage('Trip ended successfully!');
     } on FirebaseException catch (e) {
       showMessage('Unable to end trip: ${e.message ?? e.code}', error: true);
+    } catch (e) {
+      showMessage('Unable to end trip: $e', error: true);
     } finally {
-      if (mounted) {
-        setState(() => isSaving = false);
-      }
+      if (mounted) setState(() => isSaving = false);
     }
   }
 
@@ -784,7 +888,7 @@ void _syncTracking(String? tripId) {
                                 const Text(
                                   'Waiting for first GPS upload. The route is still visible.',
                                 ),
-                              Text('Bus: $busNumber · Route: Kandy–Digana'),
+                              Text('Bus: $busNumber Â· Route: Kandyâ€“Digana'),
                             ],
                           );
                         },
@@ -794,13 +898,13 @@ void _syncTracking(String? tripId) {
                   else
                     const Text('No saved map route for this assigned route.'),
                   const SizedBox(height: 6),
-                  const Text('© OpenStreetMap contributors'),
+                  const Text('Â© OpenStreetMap contributors'),
                   const SizedBox(height: 12),
                   Text(_gpsStatus, style: const TextStyle(color: Colors.grey)),
                   const SizedBox(height: 8),
                   const Text(
-                    'GPS uploads run only while this dashboard is open '
-                    'and the app is in the foreground.',
+                    'GPS sharing continues while this dashboard remains active, '
+                    'subject to Android background restrictions.',
                     style: TextStyle(color: Colors.grey),
                   ),
                 ],
@@ -813,7 +917,7 @@ void _syncTracking(String? tripId) {
   }
 }
 
-// Kandy–Digana road geometry is bundled as a GeoJSON geometry asset.
+// Kandyâ€“Digana road geometry is bundled as a GeoJSON geometry asset.
 // GeoJSON coordinates are [longitude, latitude]; Flutter LatLng uses
 // (latitude, longitude).
 class KandyDiganaRouteMap extends StatefulWidget {
@@ -863,7 +967,7 @@ class _KandyDiganaRouteMapState extends State<KandyDiganaRouteMap> {
       future: _routePoints,
       builder: (context, snapshot) {
         if (snapshot.hasError) {
-          return Text('Could not load Kandy–Digana route: ${snapshot.error}');
+          return Text('Could not load Kandyâ€“Digana route: ${snapshot.error}');
         }
         if (!snapshot.hasData) {
           return const SizedBox(
