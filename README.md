@@ -22,11 +22,27 @@ and blue route line. No UI dependencies or image assets were added.
 Passenger navigation has Search and Waiting tabs. A fixed, full-width waiting
 button is enabled after a valid pickup and destination are selected. The larger
 interactive map includes zoom and route-fit controls. Waiting status remains
-local to the phone. The login screen supports password visibility and autofill.
+local to the phone. The screens follow the login, conductor and passenger
+mockups using native widgets: centred login branding, a compact trip summary,
+map attribution inside the map, and bus details with an adjacent ETA on wider
+layouts. Smaller screens and enlarged text use wrapping layouts.
 
-Run `flutter analyze` and `flutter test`. The 15 automated tests cover arrival
+The login screen supports password visibility, autofill and **Remember me**.
+When selected after a successful approved login, Firebase retains the session
+and the app remembers the email address. Selecting Conductor then opens the
+dashboard while that session remains valid; approval is still checked there.
+When not selected, the app signs out at the next app launch. Preferences store
+only the checkbox and email, never a password. The dashboard's sign-out action
+removes the Firebase session and clears the remembered login choice.
+
+`shared_preferences` provides the small local preference store. After updating,
+stop the running app and run `flutter pub get` followed by `flutter run` so
+Flutter registers the new native plugin; hot reload alone is insufficient.
+
+Run `flutter analyze` and `flutter test`. The 21 automated tests cover arrival
 matching, role selection, destination search visibility, navigation, login
-controls, and layouts at 320 × 568 with text enlarged to 200%. Live Firebase
+controls, Remember me persistence, conductor trip actions, and layouts at
+320 × 568 with text enlarged to 200%. Live Firebase
 sign-in, map tiles and background GPS still need a connected-device smoke test.
 
 ## Passenger journey matching and arrivals

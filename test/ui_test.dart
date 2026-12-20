@@ -8,6 +8,9 @@ import 'package:bus_eka/ui_components.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:latlong2/latlong.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:bus_eka/login_preferences.dart';
+import 'package:bus_eka/conductor_dashboard_view.dart';
 
 Widget screen(Widget child, {double textScale = 1}) => MaterialApp(
   theme: buildAppTheme(),
@@ -20,6 +23,7 @@ Widget screen(Widget child, {double textScale = 1}) => MaterialApp(
 );
 
 void main() {
+  setUp(() => SharedPreferences.setMockInitialValues({}));
   testWidgets(
     'Passenger search hides routes for empty, partial and unsupported destinations',
     (tester) async {
@@ -68,6 +72,7 @@ void main() {
     'Login supports password visibility and missing credential feedback',
     (tester) async {
       await tester.pumpWidget(screen(const ConductorLoginPage()));
+      await tester.pumpAndSettle();
       final fields = find.byType(TextField);
       expect(tester.widget<TextField>(fields.last).obscureText, isTrue);
       await tester.ensureVisible(find.byTooltip('Show password'));
@@ -78,6 +83,76 @@ void main() {
       await tester.tap(find.text('Sign In'));
       await tester.pump();
       expect(find.text('Please enter email and password.'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'Remember me restores only email and allows changing the choice',
+    (tester) async {
+      SharedPreferences.setMockInitialValues({
+        LoginPreferences.rememberKey: true,
+        LoginPreferences.emailKey: 'conductor@example.com',
+      });
+      await tester.pumpWidget(screen(const ConductorLoginPage()));
+      await tester.pumpAndSettle();
+      final fields = find.byType(TextField);
+      expect(
+        tester.widget<TextField>(fields.first).controller!.text,
+        'conductor@example.com',
+      );
+      expect(tester.widget<TextField>(fields.last).controller!.text, isEmpty);
+      expect(
+        tester.widget<CheckboxListTile>(find.byType(CheckboxListTile)).value,
+        isTrue,
+      );
+      await tester.ensureVisible(find.text('Remember me'));
+      await tester.tap(find.text('Remember me'));
+      await tester.pump();
+      expect(
+        tester.widget<CheckboxListTile>(find.byType(CheckboxListTile)).value,
+        isFalse,
+      );
+    },
+  );
+
+  testWidgets(
+    'Conductor dashboard adapts to large text and keeps trip actions working',
+    (tester) async {
+      await tester.binding.setSurfaceSize(const Size(320, 568));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      var actions = 0;
+      Widget dashboard({bool active = true, bool saving = false}) => screen(
+        Scaffold(
+          body: ConductorDashboardView(
+            name: 'Chamil',
+            route: 'Kandy - Digana',
+            busNumber: 'NB-1234',
+            hasActiveTrip: active,
+            isSaving: saving,
+            isGettingLocation: false,
+            sharingLocation: false,
+            gpsStatus: 'GPS sharing is off.',
+            routeMap: const SizedBox(height: 300),
+            onTripAction: () => actions++,
+            onGetLocation: () {},
+          ),
+        ),
+        textScale: 2,
+      );
+      await tester.pumpWidget(dashboard());
+      expect(tester.takeException(), isNull);
+      expect(find.text('Waiting for GPS'), findsOneWidget);
+      await tester.scrollUntilVisible(find.text('End Trip'), 300);
+      await tester.ensureVisible(find.byType(ElevatedButton));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('End Trip'));
+      expect(actions, 1);
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(dashboard(active: false, saving: true));
+      expect(
+        tester.widget<ElevatedButton>(find.byType(ElevatedButton)).onPressed,
+        isNull,
+      );
     },
   );
 

@@ -107,15 +107,24 @@ class _KandyDiganaRouteMapState extends State<KandyDiganaRouteMap> {
               point: widget.busPoint!,
               width: 56,
               height: 56,
-              child: const Icon(
-                Icons.directions_bus,
-                color: Colors.green,
-                size: 42,
+              child: Tooltip(
+                message: 'Live bus',
+                child: Container(
+                  decoration: const BoxDecoration(
+                    color: Colors.green,
+                    shape: BoxShape.circle,
+                  ),
+                  child: const Icon(
+                    Icons.directions_bus,
+                    color: Colors.white,
+                    size: 34,
+                  ),
+                ),
               ),
             ),
         ];
         return SizedBox(
-          height: (MediaQuery.sizeOf(context).height * 0.5).clamp(360.0, 520.0),
+          height: (MediaQuery.sizeOf(context).height * 0.4).clamp(300.0, 440.0),
           child: ClipRRect(
             borderRadius: BorderRadius.circular(20),
             child: Stack(
@@ -146,6 +155,25 @@ class _KandyDiganaRouteMapState extends State<KandyDiganaRouteMap> {
                     ),
                     MarkerLayer(markers: markers),
                   ],
+                ),
+                Positioned(
+                  bottom: 8,
+                  left: 8,
+                  right: 8,
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 8,
+                      vertical: 4,
+                    ),
+                    decoration: BoxDecoration(
+                      color: Colors.white.withValues(alpha: 0.9),
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                    child: const Text(
+                      '© OpenStreetMap contributors',
+                      style: TextStyle(fontSize: 12),
+                    ),
+                  ),
                 ),
                 Positioned(
                   top: 12,

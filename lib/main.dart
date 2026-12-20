@@ -13,6 +13,8 @@ import 'passenger_home_page.dart';
 import 'route_map.dart';
 import 'app_theme.dart';
 import 'ui_components.dart';
+import 'login_preferences.dart';
+import 'conductor_dashboard_view.dart';
 
 // ==========================================
 // MAIN - FIREBASE INITIALIZATION
@@ -22,6 +24,10 @@ Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
 
   await Firebase.initializeApp(options: DefaultFirebaseOptions.currentPlatform);
+
+  await LoginPreferences.applySessionChoice(
+    () => FirebaseAuth.instance.signOut(),
+  );
 
   runApp(const BusEkaApp());
 }
@@ -542,6 +548,34 @@ class _ConductorHomePageState extends State<ConductorHomePage>
     }
   }
 
+  Future<void> _signOutConductor() async {
+    if (isSaving) return;
+    setState(() => isSaving = true);
+    try {
+      await FirebaseAuth.instance.signOut();
+      _stopGps();
+      try {
+        await const LoginPreferences(remember: false, email: '').save();
+      } catch (_) {
+        // Firebase has already removed the session, even if preference storage fails.
+        debugPrint('Unable to clear the saved login preference.');
+      }
+      if (!mounted) return;
+      Navigator.of(context).pushAndRemoveUntil(
+        MaterialPageRoute(builder: (_) => const RoleSelectionPage()),
+        (_) => false,
+      );
+    } catch (_) {
+      if (mounted) {
+        setState(() => isSaving = false);
+        showMessage(
+          'Unable to complete sign out. Please try again.',
+          error: true,
+        );
+      }
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final user = FirebaseAuth.instance.currentUser;
@@ -554,7 +588,14 @@ class _ConductorHomePageState extends State<ConductorHomePage>
 
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Conductor Dashboard'),
+        title: const Text('Conductor'),
+        actions: [
+          IconButton(
+            tooltip: 'Sign out',
+            icon: const Icon(Icons.logout),
+            onPressed: isSaving ? null : _signOutConductor,
+          ),
+        ],
         backgroundColor: Colors.green,
         foregroundColor: Colors.white,
       ),
@@ -605,134 +646,44 @@ class _ConductorHomePageState extends State<ConductorHomePage>
               final activeTripId = hasActiveTrip ? activeTrips.first.id : null;
               _syncTracking(activeTripId);
 
-              return ListView(
-                padding: const EdgeInsets.all(20),
-                children: [
-                  PageHeading(
-                    title: 'Welcome, $name!',
-                    subtitle: hasActiveTrip
-                        ? 'Your trip is active. Keep location sharing on so passengers can find your bus.'
-                        : 'Ready for the road? Start your assigned trip to share your bus location.',
-                  ),
-                  Card(
-                    child: ListTile(
-                      leading: const Icon(Icons.route, color: Colors.green),
-                      title: const Text('Assigned Route'),
-                      subtitle: Text(
-                        routeId == 'kandy-digana' ? 'Kandy - Digana' : routeId,
-                      ),
-                    ),
-                  ),
-
-                  Card(
-                    child: ListTile(
-                      leading: const Icon(
-                        Icons.directions_bus,
-                        color: Colors.green,
-                      ),
-                      title: const Text('Bus'),
-                      subtitle: Text(busNumber),
-                    ),
-                  ),
-
-                  const SizedBox(height: 25),
-
-                  Card(
-                    child: ListTile(
-                      leading: Icon(
-                        hasActiveTrip ? Icons.check_circle : Icons.pause_circle,
-                        color: hasActiveTrip ? Colors.green : Colors.orange,
-                      ),
-                      title: const Text('Trip Status'),
-                      subtitle: Text(
-                        hasActiveTrip ? 'Trip Active' : 'Trip Not Started',
-                      ),
-                    ),
-                  ),
-
-                  const SizedBox(height: 25),
-
-                  SizedBox(
-                    width: double.infinity,
-                    child: ElevatedButton.icon(
-                      onPressed: isSaving
-                          ? null
-                          : hasActiveTrip
-                          ? () => endTrip(activeTripId!)
-                          : () => startTrip(busNumber, routeId),
-                      icon: Icon(hasActiveTrip ? Icons.stop : Icons.play_arrow),
-                      label: Text(
-                        isSaving
-                            ? 'Saving...'
-                            : hasActiveTrip
-                            ? 'End Trip'
-                            : 'Start Trip',
-                      ),
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: hasActiveTrip
-                            ? Colors.red
-                            : Colors.green,
-                        foregroundColor: Colors.white,
-                      ),
-                    ),
-                  ),
-
-                  const SizedBox(height: 20),
-
-                  OutlinedButton.icon(
-                    onPressed: isGettingLocation ? null : getCurrentLocation,
-                    icon: const Icon(Icons.my_location),
-                    label: Text(
-                      isGettingLocation
-                          ? 'Getting GPS location...'
-                          : 'Get Current Location',
-                    ),
-                  ),
-                  const SizedBox(height: 12),
-                  if (currentPosition != null)
-                    Card(
-                      child: ExpansionTile(
-                        leading: const Icon(
-                          Icons.gps_fixed,
-                          color: Colors.green,
-                        ),
-                        title: const Text('Location details'),
-                        childrenPadding: const EdgeInsets.fromLTRB(
-                          20,
-                          0,
-                          20,
-                          20,
-                        ),
-                        expandedCrossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text('Latitude: ${currentPosition!.latitude}'),
-                          Text('Longitude: ${currentPosition!.longitude}'),
-                          Text(
-                            'Accuracy: ${currentPosition!.accuracy.toStringAsFixed(1)} metres',
-                          ),
-                        ],
-                      ),
-                    ),
-                  const SizedBox(height: 20),
-                  const Text(
-                    'Live Bus Map',
-                    style: TextStyle(fontSize: 21, fontWeight: FontWeight.bold),
-                  ),
-                  const SizedBox(height: 8),
-                  if (routeId == 'kandy-digana')
-                    if (activeTripId != null)
-                      StreamBuilder<DocumentSnapshot<Map<String, dynamic>>>(
+              return ConductorDashboardView(
+                name: name,
+                route: routeId == 'kandy-digana' ? 'Kandy - Digana' : routeId,
+                busNumber: busNumber,
+                hasActiveTrip: hasActiveTrip,
+                isSaving: isSaving,
+                isGettingLocation: isGettingLocation,
+                sharingLocation:
+                    hasActiveTrip &&
+                    _gpsStatus == 'GPS published to Firestore.',
+                gpsStatus: _gpsStatus,
+                position: currentPosition,
+                onTripAction: hasActiveTrip
+                    ? () => endTrip(activeTripId!)
+                    : () => startTrip(busNumber, routeId),
+                onGetLocation: getCurrentLocation,
+                routeMap: routeId != 'kandy-digana'
+                    ? const InfoCard(
+                        icon: Icons.map_outlined,
+                        title: 'Route map unavailable',
+                        message: 'No saved map for your assigned route.',
+                      )
+                    : activeTripId == null
+                    ? const KandyDiganaRouteMap()
+                    : StreamBuilder<DocumentSnapshot<Map<String, dynamic>>>(
                         stream: FirebaseFirestore.instance
                             .collection('trips')
                             .doc(activeTripId)
                             .snapshots(),
-                        builder: (context, locationSnapshot) {
-                          final location = locationSnapshot.data?.data();
+                        builder: (context, snapshot) {
+                          final location = snapshot.data?.data();
                           final lat = location?['latitude'];
                           final lon = location?['longitude'];
-                          final LatLng? busPoint =
+                          final LatLng? point =
                               lat is num &&
                                   lon is num &&
+                                  lat.isFinite &&
+                                  lon.isFinite &&
                                   lat >= -90 &&
                                   lat <= 90 &&
                                   lon >= -180 &&
@@ -742,43 +693,18 @@ class _ConductorHomePageState extends State<ConductorHomePage>
                           return Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              KandyDiganaRouteMap(busPoint: busPoint),
-                              const SizedBox(height: 6),
-                              if (locationSnapshot.hasError)
-                                const Text('Unable to read live bus location.'),
-                              if (busPoint == null &&
-                                  !locationSnapshot.hasError)
-                                const Text(
-                                  'Waiting for first GPS upload. The route is still visible.',
+                              KandyDiganaRouteMap(busPoint: point),
+                              if (snapshot.hasError)
+                                const Padding(
+                                  padding: EdgeInsets.only(top: 8),
+                                  child: Text(
+                                    'Unable to read live bus location.',
+                                  ),
                                 ),
-                              Text('Bus: $busNumber | Route: Kandy - Digana'),
                             ],
                           );
                         },
-                      )
-                    else
-                      const KandyDiganaRouteMap()
-                  else
-                    const Text('No saved map route for this assigned route.'),
-                  const SizedBox(height: 6),
-                  const Text('© OpenStreetMap contributors'),
-                  const SizedBox(height: 12),
-                  Card(
-                    child: ListTile(
-                      leading: const Icon(
-                        Icons.location_on_outlined,
-                        color: Colors.green,
                       ),
-                      title: const Text('Location sharing'),
-                      subtitle: Text(_gpsStatus),
-                    ),
-                  ),
-                  const SizedBox(height: 8),
-                  const Text(
-                    'Keep this dashboard open during your trip. Location sharing depends on your phone permissions and battery settings.',
-                    style: TextStyle(color: Colors.grey),
-                  ),
-                ],
               );
             },
           );

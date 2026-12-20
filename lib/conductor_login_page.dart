@@ -3,7 +3,9 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 
 import 'main.dart' show ConductorHomePage;
-import 'ui_components.dart';
+import 'login_preferences.dart';
+
+import 'package:firebase_core/firebase_core.dart';
 
 class ConductorLoginPage extends StatefulWidget {
   const ConductorLoginPage({super.key});
@@ -18,6 +20,45 @@ class _ConductorLoginPageState extends State<ConductorLoginPage> {
 
   bool isLoading = false;
   bool _hidePassword = true;
+  bool _rememberMe = false;
+  bool _loadingPreference = true;
+  String? _preferenceError;
+
+  @override
+  void initState() {
+    super.initState();
+    _restoreLoginChoice();
+  }
+
+  Future<void> _restoreLoginChoice() async {
+    try {
+      final choice = await LoginPreferences.load();
+      if (!mounted) return;
+      setState(() {
+        _rememberMe = choice.remember;
+        if (emailController.text.isEmpty) emailController.text = choice.email;
+        _loadingPreference = false;
+      });
+      if (choice.remember &&
+          Firebase.apps.isNotEmpty &&
+          FirebaseAuth.instance.currentUser != null) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (!mounted) return;
+          Navigator.pushReplacement(
+            context,
+            MaterialPageRoute(builder: (_) => const ConductorHomePage()),
+          );
+        });
+      }
+    } catch (_) {
+      if (mounted) {
+        setState(() {
+          _loadingPreference = false;
+          _preferenceError = 'Could not load saved login settings.';
+        });
+      }
+    }
+  }
 
   Future<void> signInConductor() async {
     final email = emailController.text.trim();
@@ -30,7 +71,7 @@ class _ConductorLoginPageState extends State<ConductorLoginPage> {
       return;
     }
 
-    if (isLoading) return;
+    if (isLoading || _loadingPreference) return;
 
     setState(() {
       isLoading = true;
@@ -74,6 +115,13 @@ class _ConductorLoginPageState extends State<ConductorLoginPage> {
       if (data['approved'] != true) {
         await FirebaseAuth.instance.signOut();
         throw Exception('Your conductor account is not approved yet.');
+      }
+
+      try {
+        await LoginPreferences(remember: _rememberMe, email: email).save();
+      } catch (_) {
+        await FirebaseAuth.instance.signOut();
+        rethrow;
       }
 
       // Step 5: Read conductor information
@@ -156,8 +204,9 @@ class _ConductorLoginPageState extends State<ConductorLoginPage> {
 
   @override
   Widget build(BuildContext context) {
+    final enabled = !isLoading && !_loadingPreference;
     return Scaffold(
-      appBar: AppBar(title: const Text('Conductor Login')),
+      appBar: AppBar(title: const Text('Bus Eka')),
       body: SafeArea(
         child: Center(
           child: ConstrainedBox(
@@ -168,72 +217,123 @@ class _ConductorLoginPageState extends State<ConductorLoginPage> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    const Align(
-                      alignment: Alignment.centerLeft,
-                      child: Icon(
-                        Icons.badge_outlined,
-                        size: 56,
-                        color: Colors.green,
+                    const SizedBox(height: 24),
+                    Center(
+                      child: Container(
+                        width: 96,
+                        height: 96,
+                        decoration: BoxDecoration(
+                          color: Colors.green.withValues(alpha: 0.12),
+                          borderRadius: BorderRadius.circular(24),
+                        ),
+                        child: const Icon(
+                          Icons.directions_bus_outlined,
+                          size: 56,
+                          color: Colors.green,
+                        ),
                       ),
                     ),
                     const SizedBox(height: 24),
-                    const PageHeading(
-                      title: 'Conductor Sign In',
-                      subtitle: 'Sign in to manage your trip and share your bus location.',
+                    Text(
+                      'Conductor Sign In',
+                      textAlign: TextAlign.center,
+                      style: Theme.of(context).textTheme.headlineMedium,
                     ),
+                    const SizedBox(height: 12),
+                    Text(
+                      'Manage your trip. Share your bus location.',
+                      textAlign: TextAlign.center,
+                      style: Theme.of(context).textTheme.bodyLarge,
+                    ),
+                    const SizedBox(height: 32),
                     Card(
                       child: Padding(
                         padding: const EdgeInsets.all(20),
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.stretch,
                           children: [
-                            TextField(
-                              controller: emailController,
-                              enabled: !isLoading,
-                              keyboardType: TextInputType.emailAddress,
-                              textInputAction: TextInputAction.next,
-                              autofillHints: const [AutofillHints.username],
-                              autocorrect: false,
-                              decoration: const InputDecoration(
-                                labelText: 'Email',
-                                prefixIcon: Icon(Icons.email_outlined),
+                            Text(
+                              'Email',
+                              style: Theme.of(context).textTheme.titleMedium,
+                            ),
+                            const SizedBox(height: 8),
+                            Semantics(
+                              label: 'Email',
+                              child: TextField(
+                                controller: emailController,
+                                enabled: enabled,
+                                keyboardType: TextInputType.emailAddress,
+                                textInputAction: TextInputAction.next,
+                                autofillHints: const [AutofillHints.username],
+                                autocorrect: false,
+                                decoration: const InputDecoration(
+                                  hintText: 'you@example.com',
+                                  prefixIcon: Icon(Icons.email_outlined),
+                                ),
                               ),
                             ),
                             const SizedBox(height: 20),
-                            TextField(
-                              controller: passwordController,
-                              enabled: !isLoading,
-                              obscureText: _hidePassword,
-                              textInputAction: TextInputAction.done,
-                              autofillHints: const [AutofillHints.password],
-                              autocorrect: false,
-                              enableSuggestions: false,
-                              onSubmitted: (_) {
-                                if (!isLoading) signInConductor();
-                              },
-                              decoration: InputDecoration(
-                                labelText: 'Password',
-                                prefixIcon: const Icon(Icons.lock_outline),
-                                suffixIcon: IconButton(
-                                  tooltip: _hidePassword
-                                      ? 'Show password'
-                                      : 'Hide password',
-                                  onPressed: isLoading
-                                      ? null
-                                      : () => setState(
-                                          () => _hidePassword = !_hidePassword,
-                                        ),
-                                  icon: Icon(
-                                    _hidePassword
-                                        ? Icons.visibility_outlined
-                                        : Icons.visibility_off_outlined,
+                            Text(
+                              'Password',
+                              style: Theme.of(context).textTheme.titleMedium,
+                            ),
+                            const SizedBox(height: 8),
+                            Semantics(
+                              label: 'Password',
+                              child: TextField(
+                                controller: passwordController,
+                                enabled: enabled,
+                                obscureText: _hidePassword,
+                                textInputAction: TextInputAction.done,
+                                autofillHints: const [AutofillHints.password],
+                                autocorrect: false,
+                                enableSuggestions: false,
+                                onSubmitted: (_) {
+                                  if (enabled) signInConductor();
+                                },
+                                decoration: InputDecoration(
+                                  hintText: 'Password',
+                                  prefixIcon: const Icon(Icons.lock_outline),
+                                  suffixIcon: IconButton(
+                                    tooltip: _hidePassword
+                                        ? 'Show password'
+                                        : 'Hide password',
+                                    onPressed: enabled
+                                        ? () => setState(
+                                            () =>
+                                                _hidePassword = !_hidePassword,
+                                          )
+                                        : null,
+                                    icon: Icon(
+                                      _hidePassword
+                                          ? Icons.visibility_outlined
+                                          : Icons.visibility_off_outlined,
+                                    ),
                                   ),
                                 ),
                               ),
                             ),
-                            const SizedBox(height: 24),
+                            const SizedBox(height: 8),
+                            CheckboxListTile(
+                              contentPadding: EdgeInsets.zero,
+                              controlAffinity: ListTileControlAffinity.leading,
+                              activeColor: Colors.green,
+                              title: const Text('Remember me'),
+                              subtitle: const Text(
+                                'Keep me signed in on this phone',
+                              ),
+                              value: _rememberMe,
+                              onChanged: enabled
+                                  ? (value) => setState(
+                                      () => _rememberMe = value ?? false,
+                                    )
+                                  : null,
+                            ),
+                            if (_preferenceError != null)
+                              Text(_preferenceError!),
+                            const SizedBox(height: 16),
                             ElevatedButton.icon(
-                              onPressed: isLoading ? null : signInConductor,
+                              onPressed: enabled ? signInConductor : null,
                               icon: isLoading
                                   ? const SizedBox(
                                       width: 22,
@@ -253,10 +353,12 @@ class _ConductorLoginPageState extends State<ConductorLoginPage> {
                         ),
                       ),
                     ),
-                    const SizedBox(height: 8),
+                    const SizedBox(height: 16),
                     const Text(
-                      'For approved conductor accounts only. Need access? Contact your administrator.',
+                      'Approved conductor accounts only.',
+                      textAlign: TextAlign.center,
                     ),
+                    const SizedBox(height: 24),
                   ],
                 ),
               ),

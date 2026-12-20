@@ -178,15 +178,30 @@ class _PassengerHomePageState extends State<PassengerHomePage> {
       appBar: AppBar(
         title: const Text('Bus Eka'),
         actions: [
-          Padding(
-            padding: const EdgeInsets.only(right: 20),
-            child: Center(
-              child: Text(
-                _tab == 0 ? 'Passenger' : 'Waiting',
-                style: const TextStyle(fontSize: 16),
+          if (MediaQuery.textScalerOf(context).scale(16) <= 24)
+            Padding(
+              padding: const EdgeInsets.only(right: 20),
+              child: Center(
+                child: Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 12,
+                    vertical: 6,
+                  ),
+                  decoration: BoxDecoration(
+                    color: Colors.white.withValues(alpha: 0.9),
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  child: Text(
+                    _tab == 0 ? 'Passenger' : 'Waiting',
+                    style: TextStyle(
+                      fontSize: 16,
+                      fontWeight: FontWeight.w600,
+                      color: Colors.green.shade900,
+                    ),
+                  ),
+                ),
               ),
             ),
-          ),
         ],
       ),
       body: SafeArea(
@@ -217,10 +232,11 @@ class _PassengerHomePageState extends State<PassengerHomePage> {
                   ),
                 ]
               : [
-                  const PageHeading(
-                    title: 'Where are you going?',
-                    subtitle: 'Find a bus for your destination.',
+                  Text(
+                    'Where are you going?',
+                    style: Theme.of(context).textTheme.headlineMedium,
                   ),
+                  const SizedBox(height: 20),
                   TextField(
                     controller: _destinationController,
                     textInputAction: TextInputAction.search,
@@ -281,17 +297,11 @@ class _PassengerHomePageState extends State<PassengerHomePage> {
                         leading: const Icon(Icons.route, color: Colors.green),
                         title: const Text('Kandy - Digana'),
                         subtitle: Text('Destination: $_destination'),
+                        trailing: const Icon(Icons.chevron_right),
                       ),
                     ),
                     if (route != null) ...[
-                      Text(
-                        'Choose your pickup',
-                        style: Theme.of(context).textTheme.titleLarge,
-                      ),
-                      const SizedBox(height: 8),
-                      const Text(
-                        'Tap the blue route, or choose a terminal below.',
-                      ),
+                      const Text('Tap the route to choose your pickup'),
                       const SizedBox(height: 12),
                       Wrap(
                         spacing: 8,
@@ -317,8 +327,6 @@ class _PassengerHomePageState extends State<PassengerHomePage> {
                             : arrivals.first.bus.position.point,
                         onPickupSelected: _selectPickup,
                       ),
-                      const SizedBox(height: 8),
-                      const Text('© OpenStreetMap contributors'),
                     ],
                     if (pickup != null)
                       Padding(
@@ -386,7 +394,7 @@ class _PassengerHomePageState extends State<PassengerHomePage> {
         mainAxisSize: MainAxisSize.min,
         children: [
           Padding(
-            padding: const EdgeInsets.fromLTRB(20, 12, 20, 8),
+            padding: const EdgeInsets.fromLTRB(20, 12, 20, 12),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
