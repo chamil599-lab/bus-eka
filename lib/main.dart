@@ -1,17 +1,18 @@
 import 'dart:async';
-import 'dart:convert';
 
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart' show rootBundle;
 import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:geolocator/geolocator.dart';
-import 'package:flutter_map/flutter_map.dart';
 import 'package:latlong2/latlong.dart';
 
 import 'firebase_options.dart';
 import 'conductor_login_page.dart';
+import 'passenger_home_page.dart';
+import 'route_map.dart';
+import 'app_theme.dart';
+import 'ui_components.dart';
 
 // ==========================================
 // MAIN - FIREBASE INITIALIZATION
@@ -37,10 +38,7 @@ class BusEkaApp extends StatelessWidget {
     return MaterialApp(
       title: 'Bus Eka',
       debugShowCheckedModeBanner: false,
-      theme: ThemeData(
-        colorScheme: ColorScheme.fromSeed(seedColor: Colors.green),
-        useMaterial3: true,
-      ),
+      theme: buildAppTheme(),
       home: const RoleSelectionPage(),
     );
   }
@@ -61,244 +59,107 @@ class RoleSelectionPage extends StatelessWidget {
         backgroundColor: Colors.green,
         foregroundColor: Colors.white,
       ),
-      body: Center(
-        child: Padding(
-          padding: const EdgeInsets.all(24),
-          child: Column(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              const Icon(Icons.directions_bus, size: 90, color: Colors.green),
-
-              const SizedBox(height: 20),
-
-              const Text(
-                'Welcome to Bus Eka',
-                style: TextStyle(fontSize: 26, fontWeight: FontWeight.bold),
-              ),
-
-              const SizedBox(height: 40),
-
-              // PASSENGER BUTTON
-              SizedBox(
-                width: double.infinity,
-                height: 55,
-                child: ElevatedButton.icon(
-                  icon: const Icon(Icons.person),
-                  label: const Text('Passenger'),
-                  onPressed: () {
-                    Navigator.push(
-                      context,
-                      MaterialPageRoute(
-                        builder: (_) => const PassengerHomePage(),
+      body: SafeArea(
+        child: Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 560),
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.all(24),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  const Align(
+                    alignment: Alignment.centerLeft,
+                    child: Icon(
+                      Icons.directions_bus,
+                      size: 72,
+                      color: Colors.green,
+                    ),
+                  ),
+                  const SizedBox(height: 24),
+                  const PageHeading(
+                    title: 'Welcome to Bus Eka',
+                    subtitle: 'Your bus, a little closer. Choose how you want to travel today.',
+                  ),
+                  Card(
+                    child: Padding(
+                      padding: const EdgeInsets.all(20),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          const Icon(
+                            Icons.person_outline,
+                            size: 36,
+                            color: Colors.green,
+                          ),
+                          const SizedBox(height: 12),
+                          Text(
+                            'Find your next bus',
+                            style: Theme.of(context).textTheme.titleLarge,
+                          ),
+                          const SizedBox(height: 8),
+                          const Text(
+                            'Search your destination, follow a live bus and see when it might arrive.',
+                          ),
+                          const SizedBox(height: 20),
+                          ElevatedButton.icon(
+                            icon: const Icon(Icons.search),
+                            label: const Text('Passenger'),
+                            onPressed: () => Navigator.push(
+                              context,
+                              MaterialPageRoute(
+                                builder: (_) => const PassengerHomePage(),
+                              ),
+                            ),
+                          ),
+                        ],
                       ),
-                    );
-                  },
-                ),
-              ),
-
-              const SizedBox(height: 20),
-
-              // CONDUCTOR BUTTON
-              SizedBox(
-                width: double.infinity,
-                height: 55,
-                child: ElevatedButton.icon(
-                  icon: const Icon(Icons.directions_bus),
-                  label: const Text('Conductor'),
-                  onPressed: () {
-                    Navigator.push(
-                      context,
-                      MaterialPageRoute(
-                        builder: (_) => const ConductorLoginPage(),
+                    ),
+                  ),
+                  Card(
+                    child: Padding(
+                      padding: const EdgeInsets.all(20),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          const Icon(
+                            Icons.badge_outlined,
+                            size: 36,
+                            color: Colors.green,
+                          ),
+                          const SizedBox(height: 12),
+                          Text(
+                            'Share your bus journey',
+                            style: Theme.of(context).textTheme.titleLarge,
+                          ),
+                          const SizedBox(height: 8),
+                          const Text(
+                            'Approved conductors can start a trip and share their bus location.',
+                          ),
+                          const SizedBox(height: 20),
+                          OutlinedButton.icon(
+                            icon: const Icon(Icons.login),
+                            label: const Text('Conductor'),
+                            onPressed: () => Navigator.push(
+                              context,
+                              MaterialPageRoute(
+                                builder: (_) => const ConductorLoginPage(),
+                              ),
+                            ),
+                          ),
+                        ],
                       ),
-                    );
-                  },
-                ),
+                    ),
+                  ),
+                ],
               ),
-            ],
+            ),
           ),
         ),
       ),
     );
   }
 }
-
-// ==========================================
-// PASSENGER HOME SCREEN
-// ==========================================
-
-class PassengerHomePage extends StatefulWidget {
-  const PassengerHomePage({super.key});
-
-  @override
-  State<PassengerHomePage> createState() => _PassengerHomePageState();
-}
-
-class _PassengerHomePageState extends State<PassengerHomePage> {
-  bool isWaiting = false;
-  late final Stream<QuerySnapshot<Map<String, dynamic>>> _publicBuses;
-  Timer? _freshnessTimer;
-  DateTime _now = DateTime.now();
-
-  @override
-  void initState() {
-    super.initState();
-    _publicBuses = FirebaseFirestore.instance
-        .collection('public_buses')
-        .where('status', isEqualTo: 'active')
-        .snapshots();
-    _freshnessTimer = Timer.periodic(const Duration(seconds: 15), (_) {
-      if (mounted) setState(() => _now = DateTime.now());
-    });
-  }
-
-  @override
-  void dispose() {
-    _freshnessTimer?.cancel();
-    super.dispose();
-  }
-
-  void toggleWaiting() {
-    setState(() => isWaiting = !isWaiting);
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(isWaiting ? 'Waiting confirmed!' : 'Waiting cancelled.'),
-      ),
-    );
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: AppBar(
-        title: const Text('Passenger'),
-        backgroundColor: Colors.green,
-        foregroundColor: Colors.white,
-      ),
-      body: ListView(
-        padding: const EdgeInsets.all(20),
-        children: [
-          const Text(
-            'Where are you going?',
-            style: TextStyle(fontSize: 23, fontWeight: FontWeight.bold),
-          ),
-          const SizedBox(height: 20),
-          const TextField(
-            decoration: InputDecoration(
-              labelText: 'Enter your destination',
-              prefixIcon: Icon(Icons.location_on),
-              border: OutlineInputBorder(),
-            ),
-          ),
-          const SizedBox(height: 24),
-          const Text(
-            'Live Buses Â· Kandyâ€“Digana Pilot',
-            style: TextStyle(fontSize: 21, fontWeight: FontWeight.bold),
-          ),
-          const SizedBox(height: 12),
-          StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
-            stream: _publicBuses,
-            builder: (context, snapshot) {
-              if (snapshot.hasError) {
-                return const Text('Unable to load public bus locations.');
-              }
-              if (!snapshot.hasData) {
-                return const Center(child: CircularProgressIndicator());
-              }
-
-              final freshBuses = snapshot.data!.docs.where((doc) {
-                final data = doc.data();
-                final lat = data['latitude'];
-                final lon = data['longitude'];
-                final updated = data['locationUpdatedAt'];
-                if (data['routeId'] != 'kandy-digana' ||
-                    data['busNumber'] is! String ||
-                    lat is! num ||
-                    lon is! num ||
-                    !lat.isFinite ||
-                    !lon.isFinite ||
-                    lat < -90 ||
-                    lat > 90 ||
-                    lon < -180 ||
-                    lon > 180 ||
-                    updated is! Timestamp) {
-                  return false;
-                }
-                final age = DateTime.now().difference(updated.toDate());
-                return age <= const Duration(seconds: 60);
-              }).toList();
-
-              if (freshBuses.isEmpty) {
-                return Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    const KandyDiganaRouteMap(),
-                    const SizedBox(height: 8),
-                    const Text('No live buses with recent GPS updates.'),
-                  ],
-                );
-              }
-
-              // The pilot displays the first fresh bus on the route map.
-              final bus = freshBuses.first.data();
-              final point = LatLng(
-                (bus['latitude'] as num).toDouble(),
-                (bus['longitude'] as num).toDouble(),
-              );
-              return Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  KandyDiganaRouteMap(busPoint: point),
-                  const SizedBox(height: 8),
-                  Card(
-                    child: ListTile(
-                      leading: const Icon(
-                        Icons.directions_bus,
-                        color: Colors.green,
-                        size: 36,
-                      ),
-                      title: Text(bus['busNumber'] as String),
-                      subtitle: const Text('Live GPS Â· Kandyâ€“Digana'),
-                    ),
-                  ),
-                  if (freshBuses.length > 1)
-                    Text(
-                      '${freshBuses.length} live buses available; '
-                      'showing one on the pilot map.',
-                    ),
-                ],
-              );
-            },
-          ),
-          const SizedBox(height: 8),
-          const Text('Â© OpenStreetMap contributors'),
-          const SizedBox(height: 24),
-          SizedBox(
-            height: 55,
-            child: ElevatedButton.icon(
-              onPressed: toggleWaiting,
-              icon: Icon(isWaiting ? Icons.check_circle : Icons.pan_tool_alt),
-              label: Text(isWaiting ? 'Waiting Confirmed' : "I'm Waiting"),
-              style: ElevatedButton.styleFrom(
-                backgroundColor: isWaiting ? Colors.orange : Colors.green,
-                foregroundColor: Colors.white,
-              ),
-            ),
-          ),
-          if (isWaiting)
-            const Padding(
-              padding: EdgeInsets.only(top: 15),
-              child: Text(
-                'Your waiting status is active on this phone only.',
-                style: TextStyle(color: Colors.green),
-              ),
-            ),
-        ],
-      ),
-    );
-  }
-}
-
 // ==========================================
 // CONDUCTOR DASHBOARD - FIRESTORE TRIPS
 // ==========================================
@@ -747,21 +608,19 @@ class _ConductorHomePageState extends State<ConductorHomePage>
               return ListView(
                 padding: const EdgeInsets.all(20),
                 children: [
-                  Text(
-                    'Welcome, $name!',
-                    style: const TextStyle(
-                      fontSize: 24,
-                      fontWeight: FontWeight.bold,
-                    ),
+                  PageHeading(
+                    title: 'Welcome, $name!',
+                    subtitle: hasActiveTrip
+                        ? 'Your trip is active. Keep location sharing on so passengers can find your bus.'
+                        : 'Ready for the road? Start your assigned trip to share your bus location.',
                   ),
-
-                  const SizedBox(height: 25),
-
                   Card(
                     child: ListTile(
                       leading: const Icon(Icons.route, color: Colors.green),
                       title: const Text('Assigned Route'),
-                      subtitle: Text(routeId),
+                      subtitle: Text(
+                        routeId == 'kandy-digana' ? 'Kandy - Digana' : routeId,
+                      ),
                     ),
                   ),
 
@@ -794,7 +653,7 @@ class _ConductorHomePageState extends State<ConductorHomePage>
                   const SizedBox(height: 25),
 
                   SizedBox(
-                    height: 55,
+                    width: double.infinity,
                     child: ElevatedButton.icon(
                       onPressed: isSaving
                           ? null
@@ -832,22 +691,26 @@ class _ConductorHomePageState extends State<ConductorHomePage>
                   const SizedBox(height: 12),
                   if (currentPosition != null)
                     Card(
-                      child: Padding(
-                        padding: const EdgeInsets.all(16),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            const Text(
-                              'GPS Test Result',
-                              style: TextStyle(fontWeight: FontWeight.bold),
-                            ),
-                            Text('Latitude: ${currentPosition!.latitude}'),
-                            Text('Longitude: ${currentPosition!.longitude}'),
-                            Text(
-                              'Accuracy: ${currentPosition!.accuracy.toStringAsFixed(1)} metres',
-                            ),
-                          ],
+                      child: ExpansionTile(
+                        leading: const Icon(
+                          Icons.gps_fixed,
+                          color: Colors.green,
                         ),
+                        title: const Text('Location details'),
+                        childrenPadding: const EdgeInsets.fromLTRB(
+                          20,
+                          0,
+                          20,
+                          20,
+                        ),
+                        expandedCrossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text('Latitude: ${currentPosition!.latitude}'),
+                          Text('Longitude: ${currentPosition!.longitude}'),
+                          Text(
+                            'Accuracy: ${currentPosition!.accuracy.toStringAsFixed(1)} metres',
+                          ),
+                        ],
                       ),
                     ),
                   const SizedBox(height: 20),
@@ -888,7 +751,7 @@ class _ConductorHomePageState extends State<ConductorHomePage>
                                 const Text(
                                   'Waiting for first GPS upload. The route is still visible.',
                                 ),
-                              Text('Bus: $busNumber Â· Route: Kandyâ€“Digana'),
+                              Text('Bus: $busNumber | Route: Kandy - Digana'),
                             ],
                           );
                         },
@@ -898,13 +761,21 @@ class _ConductorHomePageState extends State<ConductorHomePage>
                   else
                     const Text('No saved map route for this assigned route.'),
                   const SizedBox(height: 6),
-                  const Text('Â© OpenStreetMap contributors'),
+                  const Text('© OpenStreetMap contributors'),
                   const SizedBox(height: 12),
-                  Text(_gpsStatus, style: const TextStyle(color: Colors.grey)),
+                  Card(
+                    child: ListTile(
+                      leading: const Icon(
+                        Icons.location_on_outlined,
+                        color: Colors.green,
+                      ),
+                      title: const Text('Location sharing'),
+                      subtitle: Text(_gpsStatus),
+                    ),
+                  ),
                   const SizedBox(height: 8),
                   const Text(
-                    'GPS sharing continues while this dashboard remains active, '
-                    'subject to Android background restrictions.',
+                    'Keep this dashboard open during your trip. Location sharing depends on your phone permissions and battery settings.',
                     style: TextStyle(color: Colors.grey),
                   ),
                 ],
@@ -913,121 +784,6 @@ class _ConductorHomePageState extends State<ConductorHomePage>
           );
         },
       ),
-    );
-  }
-}
-
-// Kandyâ€“Digana road geometry is bundled as a GeoJSON geometry asset.
-// GeoJSON coordinates are [longitude, latitude]; Flutter LatLng uses
-// (latitude, longitude).
-class KandyDiganaRouteMap extends StatefulWidget {
-  final LatLng? busPoint;
-
-  const KandyDiganaRouteMap({super.key, this.busPoint});
-
-  @override
-  State<KandyDiganaRouteMap> createState() => _KandyDiganaRouteMapState();
-}
-
-class _KandyDiganaRouteMapState extends State<KandyDiganaRouteMap> {
-  late final Future<List<LatLng>> _routePoints = _loadRoutePoints();
-
-  Future<List<LatLng>> _loadRoutePoints() async {
-    final raw = await rootBundle.loadString('assets/routes/kandy_digana.json');
-    final geometry = jsonDecode(raw) as Map<String, dynamic>;
-    if (geometry['type'] != 'LineString') {
-      throw const FormatException('Expected a GeoJSON LineString.');
-    }
-    final coordinates = geometry['coordinates'] as List<dynamic>;
-    final points = <LatLng>[];
-    for (final coordinate in coordinates) {
-      final pair = coordinate as List<dynamic>;
-      if (pair.length < 2 || pair[0] is! num || pair[1] is! num) {
-        throw const FormatException('Invalid route coordinate.');
-      }
-      final longitude = (pair[0] as num).toDouble();
-      final latitude = (pair[1] as num).toDouble();
-      if (latitude < -90 ||
-          latitude > 90 ||
-          longitude < -180 ||
-          longitude > 180) {
-        throw const FormatException('Route coordinate out of range.');
-      }
-      points.add(LatLng(latitude, longitude));
-    }
-    if (points.length < 2) {
-      throw const FormatException('Route must contain at least two points.');
-    }
-    return points;
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return FutureBuilder<List<LatLng>>(
-      future: _routePoints,
-      builder: (context, snapshot) {
-        if (snapshot.hasError) {
-          return Text('Could not load Kandyâ€“Digana route: ${snapshot.error}');
-        }
-        if (!snapshot.hasData) {
-          return const SizedBox(
-            height: 280,
-            child: Center(child: CircularProgressIndicator()),
-          );
-        }
-        final route = snapshot.data!;
-        final markers = <Marker>[
-          Marker(
-            point: route.first,
-            width: 38,
-            height: 38,
-            child: const Icon(Icons.trip_origin, color: Colors.blue, size: 30),
-          ),
-          Marker(
-            point: route.last,
-            width: 38,
-            height: 38,
-            child: const Icon(Icons.flag, color: Colors.red, size: 30),
-          ),
-          if (widget.busPoint != null)
-            Marker(
-              point: widget.busPoint!,
-              width: 56,
-              height: 56,
-              child: const Icon(
-                Icons.directions_bus,
-                color: Colors.green,
-                size: 42,
-              ),
-            ),
-        ];
-        return SizedBox(
-          height: 320,
-          child: ClipRRect(
-            borderRadius: BorderRadius.circular(12),
-            child: FlutterMap(
-              options: MapOptions(
-                initialCameraFit: CameraFit.coordinates(
-                  coordinates: route,
-                  padding: const EdgeInsets.all(28),
-                ),
-              ),
-              children: [
-                TileLayer(
-                  urlTemplate: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
-                  userAgentPackageName: 'com.example.bus_eka',
-                ),
-                PolylineLayer(
-                  polylines: [
-                    Polyline(points: route, color: Colors.blue, strokeWidth: 5),
-                  ],
-                ),
-                MarkerLayer(markers: markers),
-              ],
-            ),
-          ),
-        );
-      },
     );
   }
 }
